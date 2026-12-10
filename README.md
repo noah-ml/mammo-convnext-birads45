@@ -7,7 +7,7 @@ Binary classifier for suspicious mammography findings (BI-RADS 4+5 vs. 1-3) trai
 - **Architecture:** ConvNeXt-Tiny (ImageNet pretrained, fine-tuned). Code also works with EfficientNet and ResNet (--arch flag).
 - **Task:** Binary classification: BI-RADS 4 or 5 (positive) vs. BI-RADS 1-3 (negative)
 - **Input:** 1024×384 px grayscale mammograms (replicated to 3 channels), normalized to [0, 1]. The script is resolution-agnostic: it works with any image size baked into the shards (e.g. 512×512, 768×768). All three architectures use global average pooling before the FC head. Adjust `--batch-size` for your VRAM.
-- **Training:** Two-phase schedule: head-only warmup (5 epochs) → full fine-tune with cosine LR decay
+- **Training:** Two-phase schedule: head-only training (5 epochs) → full fine-tune with linear LR warmup (3 epochs) and cosine decay. AdamW (weight decay 1e-3), label smoothing 0.1, early stopping on the rolling mean of validation AUC.
 - **Imbalance handling:** WeightedRandomSampler (target positive rate 20%) + BCEWithLogitsLoss pos_weight
 
 ## Results (VinDr-Mammo official test split)
@@ -67,15 +67,26 @@ Key arguments:
 | `--freeze-epochs` | 5 | Phase 1 duration (head-only training) |
 | `--lr-backbone` | 3e-4 | Backbone learning rate (phase 2) |
 | `--lr-head` | 1e-3 | Head learning rate |
+| `--warmup-epochs` | 3 | Linear LR warmup before cosine decay |
+| `--weight-decay` | 1e-3 | AdamW weight decay |
 | `--dropout` | 0.3 | Dropout before FC head |
-| `--oversample-rate` | 0.20 | Target positive rate for oversampling |
+| `--label-smoothing` | 0.1 | Label smoothing for the BCE loss (0.0 = off) |
+| `--oversample-rate` | 0.20 | Target positive rate for oversampling (0.0 = no sampler) |
 | `--patience` | 15 | Early stopping patience (val AUC) |
-| `--no-tta` | - | Disable test-time augmentation |
+| `--rolling-window` | 3 | Epochs averaged for early stopping on val AUC (1 = off) |
+| `--seed` | 42 | Random seed |
+| `--no-tta` | - | Disable test-time augmentation (horizontal flip) |
 | `--wandb-offline` | - | Log W&B offline, sync later with `wandb sync` |
 
 ## Augmentation
 
-Mammo-net style: `ColorJitter(brightness=0.2, contrast=0.2)` and `RandomAffine(degrees=10, scale=(0.9, 1.1))`, each applied with p=0.5. No horizontal flips (all images are laterality-normalized to face left).
+Mammo-net style: `ColorJitter(brightness=0.2, contrast=0.2)` and `RandomAffine(degrees=10, scale=(0.9, 1.1))`, each applied with p=0.5. No horizontal flips during training (all images are laterality-normalized to face left).
+
+> **Robustness testing:** `ColorJitter` changes contrast during training. If you evaluate how the model holds up under contrast degradation, remove it or keep its effect in mind when reading the results.
+
+## Used in
+
+The trained ConvNeXt-Tiny (seed 42) is the classifier evaluated in [mammo-iq-metrics](https://github.com/noah-ml/mammo-iq-metrics), which measures how its performance degrades under noise, blur, contrast, compression and resolution loss.
 
 ## Requirements
 
